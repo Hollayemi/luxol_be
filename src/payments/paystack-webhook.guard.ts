@@ -15,9 +15,14 @@ export class PaystackWebhookGuard implements CanActivate {
       throw new UnauthorizedException("Missing Paystack signature");
     }
 
-    const secret = process.env.PAYSTACK_SECRET_KEY ?? "";
-    // req.rawBody must be the raw Buffer — see main.ts note below.
-    const raw: Buffer = req.rawBody ?? Buffer.from(JSON.stringify(req.body));
+    // An empty key would let anyone compute a valid signature, so refuse to run without one.
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) throw new UnauthorizedException("Webhook not configured");
+
+    // Must be the exact bytes Paystack signed (NestFactory rawBody: true in main.ts).
+    const raw: Buffer | undefined = req.rawBody;
+    if (!Buffer.isBuffer(raw)) throw new UnauthorizedException("Missing raw body");
+
     const hash = createHmac("sha512", secret).update(raw).digest("hex");
 
     const a = Buffer.from(hash, "utf8");

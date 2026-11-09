@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -21,6 +23,8 @@ import { OverviewModule } from './overview/overview.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { MeatBoxModule } from './meat-box/meat-box.module.js';
+import { WishlistModule } from './wishlist/wishlist.module.js';
+import { RewardsModule } from './rewards/rewards.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -28,6 +32,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({ envFilePath: '.env', isGlobal: true }),
     ScheduleModule.forRoot(),
+    // Global default: 100 requests / minute / IP. Auth routes are tightened with @Throttle().
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
     DatabaseModule,
     AuthModule,
     CategoriesModule,
@@ -44,13 +50,10 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     SettingsModule,
     NotificationModule,
     MeatBoxModule,
-    // ObserveModule.forRoot({
-    //   appKey: 'Ovb9DPHg&zOypzWs',
-    //   appSecret: 'v6fzLl22$XB$GbtmzXM^roiVoQefjrK9^ELcx$$nFZnTX',
-    //   serviceId: 'luxol_backend',
-    // }),
+    WishlistModule,
+    RewardsModule,
   ],
   controllers: [AppController, CloudinaryController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

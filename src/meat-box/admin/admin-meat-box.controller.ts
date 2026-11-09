@@ -1,3 +1,4 @@
+import { imageFileFilter } from "../../cloudinary/image-upload.js";
 import {
   BadRequestException,
   Body,
@@ -83,7 +84,7 @@ export class AdminMeatBoxController {
   }
 
   @Post("categories")
-  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES }, fileFilter: imageFileFilter }))
   async createCategory(
     @Body() dto: CreateMeatBoxCategoryDto,
     @UploadedFile() file?: Express.Multer.File,
@@ -95,7 +96,7 @@ export class AdminMeatBoxController {
   }
 
   @Patch("categories/:id")
-  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES }, fileFilter: imageFileFilter }))
   async updateCategory(
     @Param("id") id: string,
     @Body() dto: UpdateMeatBoxCategoryDto,
@@ -116,7 +117,7 @@ export class AdminMeatBoxController {
   }
 
   @Post("options")
-  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES }, fileFilter: imageFileFilter }))
   async createOption(
     @Body() dto: CreateMeatBoxOptionDto,
     @UploadedFile() file?: Express.Multer.File,
@@ -128,7 +129,7 @@ export class AdminMeatBoxController {
   }
 
   @Patch("options/:id")
-  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES } }))
+  @UseInterceptors(FileInterceptor("image", { limits: { fileSize: MAX_IMAGE_BYTES }, fileFilter: imageFileFilter }))
   async updateOption(
     @Param("id") id: string,
     @Body() dto: UpdateMeatBoxOptionDto,

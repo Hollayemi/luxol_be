@@ -78,10 +78,17 @@ export class UsersService {
     }
 
     const hash = await bcrypt.hash(dto.newPassword, 12);
-    await this.db.user.update({
-      where: { id: userId },
-      data: { passwordHash: hash },
-    });
+    await this.db.$transaction([
+      this.db.user.update({
+        where: { id: userId },
+        // passwordChangedAt invalidates every token issued before now
+        data: { passwordHash: hash, passwordChangedAt: new Date() },
+      }),
+      this.db.adminSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
 
     return null;
   }

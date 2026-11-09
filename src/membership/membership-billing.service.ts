@@ -29,7 +29,7 @@ export class MembershipBillingService {
     private notifications: NotificationsService,
   ) {}
 
-  @Cron(CronExpression.EVERY_10_MINUTES, {
+  @Cron(CronExpression.EVERY_HOUR, {
     name: "membership-billing",
     timeZone: "Africa/Lagos",
   })
@@ -188,9 +188,10 @@ export class MembershipBillingService {
     const paidAt = info.paidAt ? new Date(info.paidAt) : new Date();
     const nextBillingAt = nextBillingAfter(dueAt, sub.plan.interval, paidAt);
 
-    await this.db.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: paymentId },
+    const settled = await this.db.$transaction(async (tx) => {
+      // Atomic claim so a reconcile pass and the charge path can never both apply it.
+      const claimed = await tx.payment.updateMany({
+        where: { id: paymentId, status: { not: "SUCCESS" } },
         data: {
           status: "SUCCESS",
           paidAt,
@@ -198,6 +199,8 @@ export class MembershipBillingService {
           failureReason: null,
         },
       });
+      if (claimed.count === 0) return false;
+
       await tx.subscription.update({
         where: { id: sub.id },
         data: {
@@ -208,7 +211,9 @@ export class MembershipBillingService {
           lastBillingError: null,
         },
       });
+      return true;
     });
+    if (!settled) return;
 
     this.logger.log(`Renewed subscription ${sub.id}, next billing ${nextBillingAt.toISOString()}`);
 

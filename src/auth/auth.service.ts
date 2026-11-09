@@ -15,7 +15,9 @@ import { Role } from "../generated/prisma/enums.js";
 import { detectDevice } from "../common/utils/device.util.js";
 import { NotificationsService } from "../notification/notifications.service.js";
 
-const googleClient = new OAuth2Client(process.env.AUTH_GOOGLE_ID);
+// Burned once at boot so unknown-email logins cost the same as wrong-password ones.
+const DUMMY_HASH = bcrypt.hashSync("luxol-timing-equaliser", 12);
+const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 @Injectable()
 export class AuthService {
@@ -26,7 +28,7 @@ export class AuthService {
   ) { }
 
   private sign(user: { id: string; email: string; role: string, sessionTokenHash?: string }) {
-    return this.jwt.sign({ sub: user.id, email: user.email, role: user.role });
+    return this.jwt.sign({ sub: user.id, email: user.email, role: user.role, sid: user.sessionTokenHash });
   }
 
   private sanitize(user: any) {
@@ -42,19 +44,25 @@ export class AuthService {
     if (existing) throw new ConflictException("Email already in use");
 
     const passwordHash = await bcrypt.hash(dto.password, 12);
-    const user = await this.db.user.create({
-      data: {
-        name: dto.name,
-        email: dto.email.toLowerCase(),
-        passwordHash,
-      },
-    });
+    let user;
+    try {
+      user = await this.db.user.create({
+        data: {
+          name: dto.name,
+          email: dto.email.toLowerCase(),
+          passwordHash,
+        },
+      });
+    } catch (err: any) {
+      if (err?.code === "P2002") throw new ConflictException("Email already in use");
+      throw err;
+    }
 
     const token = randomBytes(32).toString("hex");
-    const expiresAt = new Date(Date.now() + 1000 * 60 * 60); // 1 hour
+    const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24); // 24 hours
 
     await this.db.passwordResetToken.create({
-      data: { userId: user.id, token, expiresAt },
+      data: { userId: user.id, token: hashToken(token), purpose: "EMAIL_VERIFY", expiresAt },
     });
 
     await this.notifications.notifyTemplate("AUTH_WELCOME", {
@@ -84,12 +92,24 @@ export class AuthService {
 
 
   async login(dto: LoginDto, userAgent: string | undefined, ip: string | undefined) {
-    console.log({ userAgent, ip })
     const user = await this.db.user.findUnique({
       where: { email: dto.email.toLowerCase() },
     });
-    if (!user || !user.passwordHash)
+    if (!user || !user.passwordHash) {
+      // Same cost as a real check, and logged, so timing and logs don't reveal which emails exist.
+      await bcrypt.compare(dto.password, DUMMY_HASH);
+      await this.db.loginActivity.create({
+        data: {
+          userId: null,
+          email: dto.email.toLowerCase(),
+          outcome: "FAILED",
+          device: detectDevice(userAgent),
+          ipAddress: ip,
+          reason: "Invalid credentials",
+        },
+      });
       throw new UnauthorizedException("Invalid credentials");
+    }
 
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
     if (!ok) {
@@ -177,12 +197,18 @@ export class AuthService {
   }
 
   async loginWithGoogle(idToken: string) {
-    const ticket = await googleClient.verifyIdToken({
-      idToken,
-      audience: process.env.AUTH_GOOGLE_ID,
-    });
-    const payload = ticket.getPayload();
-    if (!payload?.email || !payload.sub)
+    const audience = process.env.AUTH_GOOGLE_ID;
+    // Without an audience the library skips the client-id check entirely.
+    if (!audience) throw new UnauthorizedException("Google login is not configured");
+
+    let payload;
+    try {
+      const ticket = await new OAuth2Client(audience).verifyIdToken({ idToken, audience });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException("Invalid Google token");
+    }
+    if (!payload?.email || !payload.sub || payload.email_verified !== true)
       throw new UnauthorizedException("Invalid Google token");
 
     const email = payload.email.toLowerCase();
@@ -205,7 +231,21 @@ export class AuthService {
         },
       });
     } else {
-      // Link the Google account if not already linked
+      if (!user.isActive) throw new ForbiddenException("Account disabled");
+
+      // The email was never proven by whoever created this password account, so
+      // they must not keep access once the real owner arrives via Google.
+      if (!user.emailVerified) {
+        user = await this.db.user.update({
+          where: { id: user.id },
+          data: { emailVerified: new Date(), passwordHash: null, passwordChangedAt: new Date() },
+        });
+        await this.db.adminSession.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
       await this.db.oAuthAccount.upsert({
         where: {
           provider_providerAccountId: {
@@ -247,11 +287,14 @@ export class AuthService {
     const token = randomBytes(32).toString("hex");
     const expiresAt = new Date(Date.now() + 1000 * 60 * 60); // 1 hour
 
-    await this.db.passwordResetToken.create({
-      data: { userId: user.id, token, expiresAt },
+    // Only the newest link works.
+    await this.db.passwordResetToken.updateMany({
+      where: { userId: user.id, purpose: "PASSWORD_RESET", usedAt: null },
+      data: { usedAt: new Date() },
     });
-
-
+    await this.db.passwordResetToken.create({
+      data: { userId: user.id, token: hashToken(token), purpose: "PASSWORD_RESET", expiresAt },
+    });
 
     await this.notifications.notifyTemplate("AUTH_PASSWORD_RESET", {
       userId: user.id,
@@ -267,50 +310,63 @@ export class AuthService {
 
   async verifyEmail(token: string) {
     const record = await this.db.passwordResetToken.findUnique({
-      where: { token },
+      where: { token: hashToken(token) },
     });
-    if (!record || record.usedAt || record.expiresAt < new Date())
+    if (
+      !record ||
+      record.purpose !== "EMAIL_VERIFY" ||
+      record.usedAt ||
+      record.expiresAt < new Date()
+    )
       throw new NotFoundException("Invalid or expired token");
 
-    await this.db.$transaction([
-      this.db.user.update({
-        where: { id: record.userId },
-        data: { 
-          emailVerified: new Date(),
-          isActive: true, 
-
-        },
-      }),
-
-      this.db.passwordResetToken.update({
-        where: { id: record.id },
+    // Only marks the email as verified. It must never re-enable a disabled account.
+    await this.db.$transaction(async (tx) => {
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: { id: record.id, usedAt: null },
         data: { usedAt: new Date() },
-      }),
-    ]);
+      });
+      if (claimed.count === 0) throw new NotFoundException("Invalid or expired token");
+      await tx.user.update({
+        where: { id: record.userId },
+        data: { emailVerified: new Date() },
+      });
+    });
 
     return true;
   }
 
   async resetPassword(token: string, password: string) {
     const record = await this.db.passwordResetToken.findUnique({
-      where: { token },
+      where: { token: hashToken(token) },
     });
-    if (!record || record.usedAt || record.expiresAt < new Date())
+    if (
+      !record ||
+      record.purpose !== "PASSWORD_RESET" ||
+      record.usedAt ||
+      record.expiresAt < new Date()
+    )
       throw new NotFoundException("Invalid or expired token");
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await this.db.$transaction([
-      this.db.user.update({
-        where: { id: record.userId },
-        data: { passwordHash },
-      }),
-
-      this.db.passwordResetToken.update({
-        where: { id: record.id },
+    await this.db.$transaction(async (tx) => {
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: { id: record.id, usedAt: null },
         data: { usedAt: new Date() },
-      }),
-    ]);
+      });
+      if (claimed.count === 0) throw new NotFoundException("Invalid or expired token");
+
+      await tx.user.update({
+        where: { id: record.userId },
+        data: { passwordHash, passwordChangedAt: new Date() },
+      });
+      // Sign out everywhere: whoever had the old password loses access.
+      await tx.adminSession.updateMany({
+        where: { userId: record.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
 
     return { message: "Password updated" };
   }

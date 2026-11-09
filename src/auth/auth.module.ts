@@ -19,7 +19,7 @@ import { SmsTermiiAdapter } from "../notification/channels/sms-termii.adapter.js
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '7d' },
+        signOptions: { algorithm: 'HS256', expiresIn: (config.get<string>('JWT_EXPIRES_IN') ?? '7d') as any },
       }),
     }),
   ],

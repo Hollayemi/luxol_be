@@ -46,9 +46,10 @@ import { Role } from "../generated/prisma/enums.js";
 import { CloudinaryService } from "../cloudinary/cloudinary.js";
 import { FilesInterceptor } from "@nestjs/platform-express";
 import { memoryStorage } from "multer";
+import { IMAGE_LIMITS, imageFileFilter } from "../cloudinary/image-upload.js";
 
-// @UseGuards(JwtAuthGuard, RolesGuard)
-// @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(Role.ADMIN, Role.SUPER_ADMIN)
 @Controller("admin/inventory")
 
 export class AdminProductsController {
@@ -76,12 +77,10 @@ export class AdminProductsController {
   }
 
   @Post()
-  @UseInterceptors(FilesInterceptor('images', 8, { storage: memoryStorage() }))
+  @UseInterceptors(FilesInterceptor('images', 8, { storage: memoryStorage(), limits: IMAGE_LIMITS, fileFilter: imageFileFilter }))
   async create(@Body() dto: CreateProductDto, @UploadedFiles() images?: Express.Multer.File[]) {
-    console.log({ dto, images })
     if (!images?.length) throw new BadRequestException('Product Image Required');
     const urls = await this.cloudinary.uploadMany(images);
-    console.log({urls})
     return {
       message: "Product created",
       data: await this.products.create({
@@ -96,7 +95,7 @@ export class AdminProductsController {
   }
 
   @Patch(":id")
-  @UseInterceptors(FilesInterceptor('images', 8, { storage: memoryStorage() }))
+  @UseInterceptors(FilesInterceptor('images', 8, { storage: memoryStorage(), limits: IMAGE_LIMITS, fileFilter: imageFileFilter }))
   async update(@Param("id") id: string, @Body() dto: UpdateProductDto) {
     return {
       message: "Product updated",

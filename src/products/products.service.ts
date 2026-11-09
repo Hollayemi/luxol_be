@@ -98,7 +98,6 @@ export class ProductsService {
         },
         include: { productLinks: true },
       });
-      console.log(activePromos)
 
       const promoProductIds = new Set<string>();
       const promoCategoryIds: string[] = [];
@@ -224,7 +223,6 @@ export class ProductsService {
     if (slugClash) throw new ConflictException("Product slug already exists");
 
     const sku = dto.sku ?? (await nextCode(this.db, "product_sku", "SKU", 6));
-    console.log("SKU:", sku)
     const skuClash = await this.db.product.findUnique({ where: { sku } });
     if (skuClash) throw new ConflictException("SKU already exists");
 

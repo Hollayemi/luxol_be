@@ -86,7 +86,6 @@ export class NotificationsService {
             })
             : null;
 
-        console.log(user)
 
         const results: NotifyResult["results"] = [];
 
