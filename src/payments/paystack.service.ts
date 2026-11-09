@@ -9,6 +9,7 @@ import { DatabaseService } from "../database/database.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { ConfigService } from "@nestjs/config";
 import { markPaymentConfirmed, OrderStep } from "../orders/order-timeline.js";
+import { addInterval, nextBillingAfter, nextDeliveryDate } from "../membership/billing-period.util.js";
 
 interface InitializeParams {
   email: string;
@@ -34,6 +35,35 @@ interface VerifyResult {
   customerEmail: string;
   metadata: Record<string, unknown>;
   raw: any;
+}
+
+export interface ChargeAuthorizationParams {
+  email: string;
+  amountKobo: number;
+  authorizationCode: string;
+  reference: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ChargeAuthorizationResult {
+  status: string; // "success" | "failed" | "pending" | ...
+  reference: string;
+  amountKobo: number;
+  channel: string;
+  paidAt: string | null;
+  gatewayResponse: string;
+  raw: any;
+}
+
+/** Shape of Paystack's `authorization` object on a successful transaction. */
+export interface PaystackAuthorization {
+  authorization_code?: string;
+  reusable?: boolean;
+  brand?: string;
+  card_type?: string;
+  last4?: string;
+  exp_month?: string;
+  exp_year?: string;
 }
 
 @Injectable()
@@ -79,6 +109,33 @@ export class PaystackService {
       authorizationUrl: res.data.data.authorization_url,
       accessCode: res.data.data.access_code,
       reference: res.data.data.reference,
+    };
+  }
+
+  /**
+   * Charges a saved card (recurring billing). Paystack responds 200 with
+   * data.status = "success" | "failed" | other, so callers must check status.
+   */
+  async chargeAuthorization(
+    params: ChargeAuthorizationParams,
+  ): Promise<ChargeAuthorizationResult> {
+    const res = await this.http.post("/transaction/charge_authorization", {
+      email: params.email,
+      amount: params.amountKobo,
+      authorization_code: params.authorizationCode,
+      reference: params.reference,
+      metadata: params.metadata,
+    });
+
+    const d = res.data?.data ?? {};
+    return {
+      status: d.status ?? (res.data?.status ? "pending" : "failed"),
+      reference: d.reference ?? params.reference,
+      amountKobo: d.amount ?? params.amountKobo,
+      channel: d.channel ?? "card",
+      paidAt: d.paid_at ?? d.paidAt ?? null,
+      gatewayResponse: d.gateway_response ?? res.data?.message ?? "",
+      raw: d,
     };
   }
 
@@ -173,9 +230,44 @@ export class PaystackService {
       });
 
       if (payment.subscriptionId) {
+        const auth: PaystackAuthorization | undefined = verify.raw?.authorization;
+        const kind = (payment.metadata as any)?.kind ?? "INITIAL";
+        const sub = await tx.subscription.findUniqueOrThrow({
+          where: { id: payment.subscriptionId },
+          include: { plan: true },
+        });
+        const paidAt = verify.paidAt ? new Date(verify.paidAt) : new Date();
+
+        // Billing clock: starts at first payment; a manual renewal payment
+        // settles the overdue cycle and moves it forward.
+        const nextBillingAt =
+          kind === "RENEWAL" && sub.nextBillingAt
+            ? nextBillingAfter(sub.nextBillingAt, sub.plan.interval, paidAt)
+            : addInterval(paidAt, sub.plan.interval);
+
         result = await tx.subscription.update({
           where: { id: payment.subscriptionId },
-          data: { status: "ACTIVE" },
+          data: {
+            status: "ACTIVE",
+            lastBilledAt: paidAt,
+            nextBillingAt,
+            billingAttempts: 0,
+            lastBillingError: null,
+            pausedAt: null,
+            nextDeliveryAt:
+              sub.nextDeliveryAt ?? nextDeliveryDate(paidAt, sub.deliveryFrequency),
+            // Keep the saved card current; only store reusable tokens.
+            ...(auth?.authorization_code && auth.reusable
+              ? {
+                  authorizationCode: auth.authorization_code,
+                  authorizationReusable: true,
+                  cardBrand: auth.brand ?? auth.card_type ?? null,
+                  cardLast4: auth.last4 ?? null,
+                  cardExpMonth: auth.exp_month ?? null,
+                  cardExpYear: auth.exp_year ?? null,
+                }
+              : {}),
+          },
         });
 
         // await tx.notification.create({
@@ -248,7 +340,7 @@ export class PaystackService {
     const redirectUrl = payment.meatBoxOrderId
       ? `${frontendUrl}/meat-box/manage?meatBoxOrderId=${payment.meatBoxOrderId}`
       : payment.subscriptionId
-        ? `${frontendUrl}/subscription`
+        ? `${frontendUrl}/subscription/membership?subscriptionId=${payment.subscriptionId}`
         : `${frontendUrl}/orders?orderId=${payment.orderId}`;
 
     return redirectUrl

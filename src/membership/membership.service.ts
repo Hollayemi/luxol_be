@@ -22,6 +22,7 @@ import {
 import { PaystackService } from "../payments/paystack.service.js";
 import { ConfigService } from "@nestjs/config";
 import { DELIVERY_DAYS, DELIVERY_FREQUENCY_OPTIONS, DELIVERY_WINDOWS } from "./dto/membership.constants.js";
+import { addInterval, nextDeliveryDate } from "./billing-period.util.js";
 
 @Injectable()
 export class MembershipService {
@@ -77,6 +78,7 @@ export class MembershipService {
 
   async subscribe(userId: string, dto: SubscribeDto) {
     // Validate mix sums to 100
+    console.log("dto.mix", dto.mix, userId);
     const total = dto.mix.reduce((s, m) => s + m.percentage, 0);
     if (total !== 100) {
       throw new BadRequestException(
@@ -103,12 +105,24 @@ export class MembershipService {
     const existing = await this.db.subscription.findUnique({
       where: { userId },
     });
+
+    console.log("existing", existing, userId, dto);
     if (existing && existing.status === "ACTIVE") {
       throw new BadRequestException("You already have an active subscription");
     }
     if (existing && existing.status === "PENDING_PAYMENT") {
       // Restart payment for the pending one instead of creating a new one
       return this.startSubscriptionPayment(existing.id);
+    }
+
+    if (existing && existing.status === "PAUSED") {
+      // Resume the paused subscription instead of creating a new one
+      return this.resume(userId, existing.id);
+    }
+
+    if (existing && existing.status === "CANCELLED") {
+      // Allow re-subscribing after cancellation by creating a new subscription
+      await this.db.subscription.delete({ where: { id: existing.id } });
     }
 
     // Compute schedule
@@ -234,21 +248,92 @@ export class MembershipService {
     }
 
     const now = new Date();
-    const nextDeliveryAt = this.nextDeliveryDate(now, sub.deliveryFrequency);
-    const nextBillingAt = this.nextBillingDate(now, sub.plan.interval);
+
+    // A billing date passed while paused (or billing failed): the customer owes
+    // that cycle, so resuming goes through payment instead of giving a free period.
+    if (sub.nextBillingAt && sub.nextBillingAt <= now) {
+      return { paymentRequired: true, ...(await this.startRenewalPayment(sub.id)) };
+    }
 
     const updated = await this.db.subscription.update({
       where: { id },
       data: {
         status: "ACTIVE",
         pausedAt: null,
-        nextDeliveryAt,
-        nextBillingAt,
+        nextDeliveryAt: nextDeliveryDate(now, sub.deliveryFrequency),
+        // billing clock is untouched: nextBillingAt is still in the future
       },
       include: { plan: true, mix: { include: { protein: true } } },
     });
 
     return serializeMySubscription(updated);
+  }
+
+  /**
+   * Settle an overdue cycle by hand (failed auto-charge, expired card, or
+   * resuming after the billing date). Paying also saves the new card for
+   * future auto-deductions (see PaystackService.confirmPayment).
+   */
+  async payNow(userId: string, id: string) {
+    const sub = await this.requireOwned(userId, id);
+    const overdue = sub.nextBillingAt && sub.nextBillingAt <= new Date();
+    const eligible =
+      sub.status === "PAST_DUE" ||
+      (sub.status === "PAUSED" && overdue) ||
+      (sub.status === "ACTIVE" && overdue);
+    if (!eligible) {
+      throw new BadRequestException("Nothing is due on this subscription");
+    }
+    return this.startRenewalPayment(sub.id);
+  }
+
+  private async startRenewalPayment(subscriptionId: string) {
+    const sub = await this.db.subscription.findUniqueOrThrow({
+      where: { id: subscriptionId },
+      include: { plan: true, user: true },
+    });
+
+    const reference = `SUBR-${sub.id}-${Date.now()}`;
+    const amountKobo = Math.round(Number(sub.plan.price) * 100);
+
+    let init;
+    try {
+      init = await this.paystack.initialize({
+        email: sub.user.email,
+        amountKobo,
+        reference,
+        callbackUrl: `${this.config.get("API_URL")}/payments/verify?subscriptionId=${sub.id}`,
+        metadata: {
+          kind: "RENEWAL",
+          subscriptionId: sub.id,
+          userId: sub.userId,
+          planId: sub.planId,
+        },
+      });
+    } catch {
+      throw new BadRequestException("Could not start payment. Please try again.");
+    }
+
+    await this.db.payment.create({
+      data: {
+        userId: sub.userId,
+        subscriptionId: sub.id,
+        provider: "PAYSTACK",
+        providerRef: init.reference,
+        amount: new Prisma.Decimal(Number(sub.plan.price)),
+        currency: "NGN",
+        status: "PENDING",
+        metadata: { kind: "RENEWAL", subscriptionId: sub.id },
+      },
+    });
+
+    return {
+      subscriptionId: sub.id,
+      payment: {
+        authorizationUrl: init.authorizationUrl,
+        reference: init.reference,
+      },
+    };
   }
 
   async skipDelivery(userId: string, id: string) {
@@ -346,6 +431,9 @@ export class MembershipService {
         cancelReason: dto.reason ?? null,
         nextDeliveryAt: null,
         nextBillingAt: null,
+        billingAttempts: 0,
+        authorizationCode: null,
+        authorizationReusable: false,
       },
       include: { plan: true, mix: { include: { protein: true } } },
     });
@@ -365,34 +453,10 @@ export class MembershipService {
   }
 
   private nextDeliveryDate(from: Date, frequency: string): Date {
-    const d = new Date(from);
-    switch (frequency) {
-      case "WEEKLY":
-        d.setDate(d.getDate() + 7);
-        break;
-      case "FORTNIGHTLY":
-        d.setDate(d.getDate() + 14);
-        break;
-      case "MONTHLY":
-      default:
-        d.setMonth(d.getMonth() + 1);
-    }
-    return d;
+    return nextDeliveryDate(from, frequency);
   }
 
   private nextBillingDate(from: Date, interval: string): Date {
-    const d = new Date(from);
-    switch (interval) {
-      case "WEEK":
-        d.setDate(d.getDate() + 7);
-        break;
-      case "YEAR":
-        d.setFullYear(d.getFullYear() + 1);
-        break;
-      case "MONTH":
-      default:
-        d.setMonth(d.getMonth() + 1);
-    }
-    return d;
+    return addInterval(from, interval);
   }
 }

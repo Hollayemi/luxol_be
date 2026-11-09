@@ -70,6 +70,11 @@ export class SubscriptionController {
     return { message: "Resumed", data: await this.svc.resume(u.id, id) };
   }
 
+  @Post(":id/pay-now")
+  async payNow(@CurrentUser() u: { id: string }, @Param("id") id: string) {
+    return { message: "Payment started", data: await this.svc.payNow(u.id, id) };
+  }
+
   @Post(":id/skip-delivery")
   async skip(@CurrentUser() u: { id: string }, @Param("id") id: string) {
     return { message: "Delivery skipped", data: await this.svc.skipDelivery(u.id, id) };

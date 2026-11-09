@@ -172,6 +172,7 @@ enum ActiveStatus {
 enum SubscriptionStatus {
   PENDING_PAYMENT
   ACTIVE
+  PAST_DUE
   PAUSED
   CANCELLED
   EXPIRED
@@ -769,10 +770,21 @@ model Subscription {
   startedAt      DateTime  @default(now())
   nextDeliveryAt DateTime?
   nextBillingAt  DateTime?
+  lastBilledAt   DateTime?
   pausedAt       DateTime?
   cancelledAt    DateTime?
   cancelReason   String?
   skipUntil      DateTime? // for skip-delivery
+
+  // Recurring billing (Paystack reusable authorization, never the raw card)
+  authorizationCode     String?
+  authorizationReusable Boolean   @default(false)
+  cardBrand             String?
+  cardLast4             String?
+  cardExpMonth          String?
+  cardExpYear           String?
+  billingAttempts       Int       @default(0) // failed attempts in the current cycle
+  lastBillingError      String?
 
   currentDeliveryStatus   DeliveryStatus @default(SCHEDULED)
   /**
