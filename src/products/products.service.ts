@@ -47,10 +47,16 @@ export class ProductsService {
 
     const where: Prisma.ProductWhereInput = {};
 
+    console.log(dto.category)
+    const categoryArray = dto.category?.split(",").map((c) => c.trim()).filter((c) => c.length > 0);
+
     if (dto.status) where.status = dto.status;
     if (dto.isFeatured !== undefined) where.isFeatured = dto.isFeatured;
     if (dto.categoryId) where.categoryId = dto.categoryId;
-    if (dto.category) where.category = { slug: dto.category };
+    // if (dto.category) where.category = { slug: dto.category };
+    if (categoryArray && categoryArray.length > 0) {
+      where.category = { slug: { in: categoryArray } };
+    }
 
     if (dto.minPrice != null || dto.maxPrice != null) {
       where.unitPrice = {};
