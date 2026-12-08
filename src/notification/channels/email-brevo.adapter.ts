@@ -17,8 +17,8 @@ export class EmailBrevoAdapter implements NotificationChannelAdapter {
   // Brand constants
   private readonly BRAND_GREEN = "#0b5a0e";
   private readonly BRAND_AMBER = "#f79a0b";
-  private readonly SUPPORT_EMAIL = "support@luxol.ng";
-  private readonly SITE_URL = "https://luxol.ng";
+  private readonly SUPPORT_EMAIL = "info@luxol-market.com";
+  private readonly SITE_URL = "https://luxol-market.com";
 
   private readonly apiKey: string;
   private readonly fromAddress: string;
@@ -32,7 +32,7 @@ export class EmailBrevoAdapter implements NotificationChannelAdapter {
       this.config.get<string>("BREVO_FROM_NAME") ?? "Luxol Market";
     this.logoUrl =
       this.config.get<string>("LUXOL_LOGO_URL") ??
-      "https://luxol.ng/logo.png"; // self-hosted is best
+      "https://luxol-market.com/logo.png";
 
     if (!this.isConfigured()) {
       this.logger.warn(
@@ -67,7 +67,7 @@ export class EmailBrevoAdapter implements NotificationChannelAdapter {
           textContent: this.toPlainText(payload),
           headers: {
             "X-Entity-Ref-ID": type,
-            "List-Unsubscribe": `<mailto:unsubscribe@luxol.ng?subject=unsubscribe>, <${this.SITE_URL}/unsubscribe>`,
+            "List-Unsubscribe": `<mailto:unsubscribe@luxol-market.com?subject=unsubscribe>, <${this.SITE_URL}/unsubscribe>`,
             "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             "Auto-Submitted": "auto-generated",
           },
@@ -198,29 +198,27 @@ export class EmailBrevoAdapter implements NotificationChannelAdapter {
 
           <!-- BODY -->
           <tr><td class="px" style="padding:32px 40px 8px">
-            ${
-              payload.subject
-                ? `<h1 class="h1" style="margin:0 0 20px;font-size:20px;font-weight:700;color:${G};line-height:1.35;letter-spacing:-0.2px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif">${esc(
-                    payload.subject,
-                  )}</h1>`
-                : ""
-            }
+            ${payload.subject
+        ? `<h1 class="h1" style="margin:0 0 20px;font-size:20px;font-weight:700;color:${G};line-height:1.35;letter-spacing:-0.2px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif">${esc(
+          payload.subject,
+        )}</h1>`
+        : ""
+      }
             ${bodyHtml}
 
-            ${
-              payload.url
-                ? `
+            ${payload.url
+        ? `
             <!-- BULLETPROOF CTA BUTTON -->
             <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="left" style="margin:28px 0 8px">
               <tr>
                 <td class="btn-td" align="center" bgcolor="${G}" style="border-radius:8px;mso-padding-alt:14px 32px">
                   <!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${esc(
-                    payload.url,
-                  )}" style="height:48px;v-text-anchor:middle;width:220px" arcsize="17%" stroke="f" fillcolor="${G}"><w:anchorlock/><center style="color:#fff;font-family:Arial,sans-serif;font-size:15px;font-weight:700">View Details</center></v:roundrect><![endif]-->
+          payload.url,
+        )}" style="height:48px;v-text-anchor:middle;width:220px" arcsize="17%" stroke="f" fillcolor="${G}"><w:anchorlock/><center style="color:#fff;font-family:Arial,sans-serif;font-size:15px;font-weight:700">View Details</center></v:roundrect><![endif]-->
                   <!--[if !mso]><!-- -->
                   <a href="${esc(
-                    payload.url,
-                  )}" target="_blank" style="display:inline-block;padding:14px 32px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:0.3px;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;mso-hide:all">View Details&nbsp;&rarr;</a>
+          payload.url,
+        )}" target="_blank" style="display:inline-block;padding:14px 32px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:0.3px;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;mso-hide:all">View Details&nbsp;&rarr;</a>
                   <!--<![endif]-->
                 </td>
               </tr>
@@ -229,13 +227,13 @@ export class EmailBrevoAdapter implements NotificationChannelAdapter {
             <p style="margin:8px 0 0;font-size:12px;color:#9a9a9a;line-height:1.5;word-break:break-all;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif">
               Or copy this link:<br>
               <a href="${esc(
-                payload.url,
-              )}" style="color:${G};text-decoration:underline">${esc(
-                    payload.url,
-                  )}</a>
+          payload.url,
+        )}" style="color:${G};text-decoration:underline">${esc(
+          payload.url,
+        )}</a>
             </p>`
-                : ""
-            }
+        : ""
+      }
           </td></tr>
 
           <!-- FOOTER -->
