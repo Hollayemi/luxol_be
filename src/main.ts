@@ -19,7 +19,7 @@ async function bootstrap() {
   app.use(helmet());
   app.setGlobalPrefix("api");
 
-  const origins = (process.env.CORS_ORIGINS ?? process.env.FRONTEND_URL ?? "http://localhost:3000")
+  const origins = (process.env.CORS_ORIGINS ?? process.env.FRONTEND_URL ?? "https://luxol-market.com")
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean);
