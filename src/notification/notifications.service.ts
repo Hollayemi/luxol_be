@@ -10,7 +10,7 @@ import {
     NotificationChannelKind,
     SendPayload,
 } from "./channels/channel.interface.js";
-import { EmailZohoAdapter } from "./channels/email-zoho.adapter.js";
+import { EmailBrevoAdapter } from "./channels/email-brevo.adapter.js";
 import { SmsTermiiAdapter } from "./channels/sms-termii.adapter.js";
 import { WebPushAdapter } from "./channels/webpush.adapter.js";
 import { NOTIFICATION_TEMPLATES, NotificationTemplateKey } from "./channels/templates.js";
@@ -59,7 +59,7 @@ export class NotificationsService {
 
     constructor(
         private db: DatabaseService,
-        private email: EmailZohoAdapter,
+        private email: EmailBrevoAdapter,
         private sms: SmsTermiiAdapter,
         private webpush: WebPushAdapter,
     ) {

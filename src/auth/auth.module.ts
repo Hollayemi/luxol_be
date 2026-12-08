@@ -7,7 +7,7 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
 import { DatabaseService } from "../database/database.service.js";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { NotificationsService } from "../notification/notifications.service.js";
-import { EmailZohoAdapter } from "../notification/channels/email-zoho.adapter.js";
+import { EmailBrevoAdapter } from "../notification/channels/email-brevo.adapter.js";
 import { WebPushAdapter } from "../notification/channels/webpush.adapter.js";
 import { SmsTermiiAdapter } from "../notification/channels/sms-termii.adapter.js";
 
@@ -24,7 +24,7 @@ import { SmsTermiiAdapter } from "../notification/channels/sms-termii.adapter.js
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, NotificationsService, JwtStrategy, EmailZohoAdapter,SmsTermiiAdapter, WebPushAdapter],
+  providers: [AuthService, NotificationsService, JwtStrategy, EmailBrevoAdapter,SmsTermiiAdapter, WebPushAdapter],
   exports: [AuthService],
 })
 export class AuthModule {}
