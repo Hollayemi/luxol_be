@@ -1,5 +1,5 @@
 // src/cloudinary/cloudinary.service.ts
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { v2 as cloudinary } from 'cloudinary';
 import { Readable } from 'stream';
 
@@ -17,7 +17,7 @@ export class CloudinaryService {
   async upload(file: Express.Multer.File, folder = 'luxol'): Promise<string> {
     return new Promise((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: 'auto' },
+        { folder, resource_type: 'image' },
         (err, result) => {
           if (err || !result) return reject(err);
           resolve(result.secure_url);
@@ -34,6 +34,10 @@ export class CloudinaryService {
 
   // Delete by public ID
   async delete(publicId: string, type: 'image' | 'raw' | 'video' = 'image') {
+    // Only assets under our own folder tree can be removed through the API.
+    if (!publicId.startsWith('luxol/') || publicId.includes('..')) {
+      throw new BadRequestException('Invalid public id');
+    }
     return cloudinary.uploader.destroy(publicId, { resource_type: type });
   }
 }

@@ -47,10 +47,16 @@ export class ProductsService {
 
     const where: Prisma.ProductWhereInput = {};
 
+    console.log(dto.category)
+    const categoryArray = dto.category?.split(",").map((c) => c.trim()).filter((c) => c.length > 0);
+
     if (dto.status) where.status = dto.status;
     if (dto.isFeatured !== undefined) where.isFeatured = dto.isFeatured;
     if (dto.categoryId) where.categoryId = dto.categoryId;
-    if (dto.category) where.category = { slug: dto.category };
+    // if (dto.category) where.category = { slug: dto.category };
+    if (categoryArray && categoryArray.length > 0) {
+      where.category = { slug: { in: categoryArray } };
+    }
 
     if (dto.minPrice != null || dto.maxPrice != null) {
       where.unitPrice = {};
@@ -98,7 +104,6 @@ export class ProductsService {
         },
         include: { productLinks: true },
       });
-      console.log(activePromos)
 
       const promoProductIds = new Set<string>();
       const promoCategoryIds: string[] = [];
@@ -224,7 +229,6 @@ export class ProductsService {
     if (slugClash) throw new ConflictException("Product slug already exists");
 
     const sku = dto.sku ?? (await nextCode(this.db, "product_sku", "SKU", 6));
-    console.log("SKU:", sku)
     const skuClash = await this.db.product.findUnique({ where: { sku } });
     if (skuClash) throw new ConflictException("SKU already exists");
 

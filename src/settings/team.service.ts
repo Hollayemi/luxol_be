@@ -164,7 +164,6 @@ export class TeamService {
       where: { token },
     });
 
-    console.log(invite)
 
     if (!invite) throw new NotFoundException("Invalid invitation link");
     if (invite.acceptedAt) throw new BadRequestException("Invitation already accepted");
@@ -175,7 +174,6 @@ export class TeamService {
       where: { email: invite.email },
     });
 
-    console.log(existingUser)
 
     return {
       email: invite.email,

@@ -17,7 +17,10 @@ export class RolesGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!required || required.length === 0) return true;
+    // Fail closed: a route that uses RolesGuard but forgot @Roles() must not be open.
+    if (!required || required.length === 0) {
+      throw new ForbiddenException("Access denied");
+    }
 
     const { user } = context.switchToHttp().getRequest();
     if (!user || !required.includes(user.role)) {

@@ -1,4 +1,5 @@
 import { Body, Controller, Post } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
 import { CartService } from "./cart.service.js";
 import { ValidatePromoDto } from "./dto/validate-promo.dto.js";
 
@@ -6,6 +7,7 @@ import { ValidatePromoDto } from "./dto/validate-promo.dto.js";
 export class PromoCodesController {
   constructor(private cart: CartService) {}
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post("validate")
   async validate(@Body() dto: ValidatePromoDto) {
     return { message: "OK", data: await this.cart.validatePromo(dto) };

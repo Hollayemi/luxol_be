@@ -19,7 +19,7 @@ import { Role } from "../generated/prisma/enums.js";
 import { Roles } from "../auth/decorators/roles.decorator.js";
 
 @UseGuards(JwtAuthGuard, RolesGuard)
-// @Roles(Role.ADMIN, Role.SUPER_ADMIN)
+@Roles(Role.ADMIN, Role.SUPER_ADMIN)
 @Controller("admin/orders")
 export class AdminOrdersController {
   constructor(private orders: AdminOrdersService) {}

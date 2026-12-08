@@ -40,8 +40,6 @@ export class OrdersService {
  async placeOrder(userId: string, dto: PlaceOrderDto) {
     if (!dto.items.length) throw new BadRequestException("Cart is empty");
 
-    console.log("Placing order for user", userId, "with items:", dto);
-
     const user = await this.db.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException("User not found");
 
@@ -271,10 +269,7 @@ export class OrdersService {
 
     // ── 6. Delivery + totals ──
     const FLAT_DELIVERY = Number(this.config.get("DELIVERY_FEE") ?? 2500);
-    console.log("FLAT_DELIVERY", FLAT_DELIVERY)
     let deliveryFee = isDelivery ? FLAT_DELIVERY : 0;
-
-    console.log("Delivery waived?", deliveryWaived, "Delivery fee before:", deliveryFee);
 
     if (deliveryWaived) deliveryFee = 0;
 
@@ -314,16 +309,19 @@ export class OrdersService {
 
       // Stock decrements + stock movements
       for (const line of lineItems) {
-        if (line.variantId) {
-          await tx.productVariant.update({
-            where: { id: line.variantId },
-            data: { stock: { decrement: line.quantity } },
-          });
-        } else {
-          await tx.product.update({
-            where: { id: line.productId },
-            data: { stock: { decrement: line.quantity } },
-          });
+        // Conditional decrement: if another order took the stock since we checked,
+        // count is 0 and the whole transaction (including the order) rolls back.
+        const reserved = line.variantId
+          ? await tx.productVariant.updateMany({
+              where: { id: line.variantId, stock: { gte: line.quantity } },
+              data: { stock: { decrement: line.quantity } },
+            })
+          : await tx.product.updateMany({
+              where: { id: line.productId, stock: { gte: line.quantity } },
+              data: { stock: { decrement: line.quantity } },
+            });
+        if (reserved.count === 0) {
+          throw new BadRequestException(`Insufficient stock for ${line.productName}`);
         }
         await tx.stockMovement.create({
           data: {
