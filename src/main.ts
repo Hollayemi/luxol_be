@@ -19,15 +19,15 @@ async function bootstrap() {
   app.use(helmet());
   app.setGlobalPrefix("api");
 
-  // const origins = (process.env.CORS_ORIGINS ?? process.env.FRONTEND_URL ?? "https://luxol-market.com")
-  //   .split(",")
-  //   .map((o) => o.trim())
-  //   .filter(Boolean);
+  const origins = (process.env.CORS_ORIGINS ?? process.env.FRONTEND_URL ?? "https://luxol-market.com")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
 
-  // app.enableCors({
-  //   origin: origins,
-  //   credentials: true,
-  // });
+  app.enableCors({
+    origin: origins,
+    credentials: true,
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({
